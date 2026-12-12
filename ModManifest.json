@@ -1,0 +1,17 @@
+{
+    "guid": "8b3f9c2a4d614e7fa1b5c8d0e2f4a6b8",
+    "name": "SimpleAutoFish",
+    "displayName": "Simple AutoFish",
+    "skipSafetyChecks": false,
+    "disableScripts": false,
+    "accessesExtraAssemblies": true,
+    "disableHarmonyPatching": false,
+    "requiredOn": 0,
+    "files": [
+        {
+            "path": "Scripts/AutoFishMod.cs",
+            "guid": "1a2b3c4d5e6f708192a3b4c5d6e7f809"
+        }
+    ],
+    "dependencies": []
+}
