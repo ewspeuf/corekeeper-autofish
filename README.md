@@ -15,7 +15,7 @@ An automatic fishing mod for **Core Keeper**.
 - Move or right-click while waiting for a bite to stop fishing.
 
 ## Installation
-### Steam Workshop (Recommended)
+### Steam Workshop
 Subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3854933738) and enable it in the in-game **Mods** menu.
 
 ### Manual
