@@ -24,6 +24,7 @@ Subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedet
 
 ## Configuration
 Config files are created automatically after launching the game once.
+%USERPROFILE%\AppData\LocalLow\Pugstorm\Core Keeper\Steam\<SteamID>\mods\SimpleAutoFish\
 
 | Section | Option | Default | Description |
 | --- | --- | --- | --- |
