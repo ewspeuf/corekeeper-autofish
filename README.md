@@ -7,8 +7,8 @@ An automatic fishing mod for **Core Keeper**.
 
 ## Features
 - Automatically hooks, reels in, and recasts your fishing rod.
-- Works with your inventory or map open, and while the game is in the background.
-
+- Works with your map open, and while the game is in the background.
+- AutoFish stops working while the inventory is open. I don't know why.
 ## Controls
 - Cast your fishing rod normally to start.
 - Press **F8** to toggle on/off.
