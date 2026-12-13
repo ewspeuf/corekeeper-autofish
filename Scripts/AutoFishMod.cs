@@ -1,11 +1,15 @@
 using System;
+using System.Collections.Generic;
+using System.Text;
 using HarmonyLib;
+using Newtonsoft.Json;
 using PlayerEquipment;
 using PlayerState;
 using PugMod;
 using Unity.Entities;
 using Unity.NetCode;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace SimpleAutoFish
 {
@@ -14,20 +18,12 @@ namespace SimpleAutoFish
         public const string MOD_NAME = "SimpleAutoFish";
         public const string MOD_VERSION = "1.3.1.2-1.0";
 
-        private static IConfigEntry<bool> _cfgEnabledByDefault;
-        private static IConfigEntry<string> _cfgToggleKey;
-        private static IConfigEntry<bool> _cfgAutoRecast;
-        private static IConfigEntry<bool> _cfgMatchManualCastDistance;
-        private static IConfigEntry<float> _cfgDefaultCastPower;
-        private static IConfigEntry<bool> _cfgShowChatMessages;
-        private static IConfigEntry<bool> _cfgKeepFishingInBackground;
-
-        private static KeyCode _toggleKey = KeyCode.F8;
         private static PugMod.MemberInfo _chatRenderTextMember;
         private static PugMod.MemberInfo _chatTextInputActiveMember;
         private static bool _chatMembersSearched;
 
         internal static bool Enabled = true;
+        internal static KeyCode ToggleKey = KeyCode.F8;
         internal static bool AutoRecast = true;
         internal static bool MatchManualCastDistance = true;
         internal static float DefaultCastPower = 0.55f;
@@ -37,7 +33,8 @@ namespace SimpleAutoFish
         public void EarlyInit()
         {
             Debug.Log($"[{MOD_NAME}] v{MOD_VERSION} loading...");
-            LoadConfig();
+            AutoFishOptions.Load();
+            ApplyOptions(applyStartupEnabled: true);
         }
 
         public void Init()
@@ -47,7 +44,7 @@ namespace SimpleAutoFish
             {
                 Application.runInBackground = true;
             }
-            Debug.Log($"[{MOD_NAME}] Ready. Enabled={Enabled}, ToggleKey={_toggleKey}, AutoRecast={AutoRecast}, Background={KeepFishingInBackground}");
+            Debug.Log($"[{MOD_NAME}] Ready. Enabled={Enabled}, ToggleKey={ToggleKey}, AutoRecast={AutoRecast}, Background={KeepFishingInBackground}");
         }
 
         public void Shutdown()
@@ -72,7 +69,7 @@ namespace SimpleAutoFish
                 Application.runInBackground = true;
             }
 
-            if (_toggleKey == KeyCode.None || !Input.GetKeyDown(_toggleKey))
+            if (ToggleKey == KeyCode.None || !Input.GetKeyDown(ToggleKey))
                 return;
 
             if (Manager.main == null || Manager.main.player == null)
@@ -84,93 +81,46 @@ namespace SimpleAutoFish
             if (IsChatTyping())
                 return;
 
-            Enabled = !Enabled;
+            SetEnabled(!Enabled, announce: true);
+        }
+
+        internal static void SetEnabled(bool value, bool announce = false)
+        {
+            Enabled = value;
             if (!Enabled)
             {
                 AutoFishController.ResetSession();
             }
+            else if (KeepFishingInBackground)
+            {
+                Application.runInBackground = true;
+            }
 
-            string status = Enabled ? "ON" : "OFF";
-            Debug.Log($"[{MOD_NAME}] AutoFish {status}");
-            ShowStatusMessage($"[AutoFish] {status}");
+            if (announce)
+            {
+                string status = Enabled ? "ON" : "OFF";
+                Debug.Log($"[{MOD_NAME}] AutoFish {status}");
+                ShowStatusMessage($"[AutoFish] {status}");
+            }
         }
 
-        private static void LoadConfig()
+        internal static void ApplyOptions(bool applyStartupEnabled)
         {
-            try
+            if (applyStartupEnabled)
             {
-                _cfgEnabledByDefault = API.Config.Register(
-                    MOD_NAME,
-                    "General",
-                    "Start with AutoFish enabled when the game launches.",
-                    "EnabledByDefault",
-                    true);
-
-                _cfgToggleKey = API.Config.Register(
-                    MOD_NAME,
-                    "General",
-                    "Unity KeyCode used to toggle AutoFish on/off (e.g. F8, F9, K).",
-                    "ToggleKey",
-                    "F8");
-
-                _cfgAutoRecast = API.Config.Register(
-                    MOD_NAME,
-                    "General",
-                    "Automatically recast the fishing rod after catching a fish or item.",
-                    "AutoRecast",
-                    true);
-
-                _cfgMatchManualCastDistance = API.Config.Register(
-                    MOD_NAME,
-                    "Casting",
-                    "Reuse the throw power from your last manual cast when auto-recasting.",
-                    "MatchManualCastDistance",
-                    true);
-
-                _cfgDefaultCastPower = API.Config.Register(
-                    MOD_NAME,
-                    "Casting",
-                    "Fallback cast power ratio (0.15 to 0.95) when MatchManualCastDistance is off.",
-                    "DefaultCastPower",
-                    0.55f);
-
-                _cfgShowChatMessages = API.Config.Register(
-                    MOD_NAME,
-                    "General",
-                    "Show a local chat notification when toggling AutoFish.",
-                    "ShowChatMessages",
-                    true);
-
-                _cfgKeepFishingInBackground = API.Config.Register(
-                    MOD_NAME,
-                    "General",
-                    "Keep the game running and prevent auto-pausing on focus loss while fishing.",
-                    "KeepFishingInBackground",
-                    true);
-
-                Enabled = _cfgEnabledByDefault.Value;
-                AutoRecast = _cfgAutoRecast.Value;
-                MatchManualCastDistance = _cfgMatchManualCastDistance.Value;
-                DefaultCastPower = Mathf.Clamp(_cfgDefaultCastPower.Value, 0.15f, 0.95f);
-                ShowChatMessages = _cfgShowChatMessages.Value;
-                KeepFishingInBackground = _cfgKeepFishingInBackground.Value;
-
-                if (!Enum.TryParse(_cfgToggleKey.Value, true, out _toggleKey))
-                {
-                    Debug.LogWarning($"[{MOD_NAME}] Invalid ToggleKey '{_cfgToggleKey.Value}', falling back to F8.");
-                    _toggleKey = KeyCode.F8;
-                }
+                SetEnabled(AutoFishOptions.EnabledByDefault, announce: false);
             }
-            catch (Exception ex)
+
+            ToggleKey = AutoFishOptions.ToggleKeyCode;
+            AutoRecast = AutoFishOptions.AutoRecast;
+            MatchManualCastDistance = AutoFishOptions.MatchManualCastDistance;
+            DefaultCastPower = AutoFishOptions.DefaultCastPower;
+            ShowChatMessages = AutoFishOptions.ShowChatMessages;
+            KeepFishingInBackground = AutoFishOptions.KeepFishingInBackground;
+
+            if (Enabled && KeepFishingInBackground)
             {
-                Debug.LogWarning($"[{MOD_NAME}] Failed to load config, using defaults: {ex.Message}");
-                Enabled = true;
-                AutoRecast = true;
-                MatchManualCastDistance = true;
-                DefaultCastPower = 0.55f;
-                ShowChatMessages = true;
-                KeepFishingInBackground = true;
-                _toggleKey = KeyCode.F8;
+                Application.runInBackground = true;
             }
         }
 
@@ -805,6 +755,188 @@ namespace SimpleAutoFish
 
             if (AutoFishController.VirtualReleasedThisFrame)
                 __result = true;
+        }
+    }
+
+    internal static class AutoFishOptions
+    {
+        private const string FILE_PATH = AutoFishMod.MOD_NAME + "/Options.json";
+        internal const float MIN_CAST_POWER = 0.15f;
+        internal const float MAX_CAST_POWER = 0.95f;
+
+        private static OptionsData _data = new OptionsData();
+        private static KeyCode _parsedToggleKey = KeyCode.F8;
+
+        internal static bool EnabledByDefault
+        {
+            get => _data.EnabledByDefault;
+            set
+            {
+                if (_data.EnabledByDefault == value)
+                    return;
+                _data.EnabledByDefault = value;
+                SaveAndApply();
+            }
+        }
+
+        internal static KeyCode ToggleKeyCode
+        {
+            get => _parsedToggleKey;
+            set
+            {
+                if (_parsedToggleKey == value && string.Equals(_data.ToggleKey, value.ToString(), StringComparison.OrdinalIgnoreCase))
+                    return;
+                _parsedToggleKey = value;
+                _data.ToggleKey = value.ToString();
+                SaveAndApply();
+            }
+        }
+
+        internal static bool AutoRecast
+        {
+            get => _data.AutoRecast;
+            set
+            {
+                if (_data.AutoRecast == value)
+                    return;
+                _data.AutoRecast = value;
+                SaveAndApply();
+            }
+        }
+
+        internal static bool MatchManualCastDistance
+        {
+            get => _data.MatchManualCastDistance;
+            set
+            {
+                if (_data.MatchManualCastDistance == value)
+                    return;
+                _data.MatchManualCastDistance = value;
+                SaveAndApply();
+            }
+        }
+
+        internal static float DefaultCastPower
+        {
+            get => _data.DefaultCastPower;
+            set
+            {
+                float clamped = Mathf.Round(Mathf.Clamp(value, MIN_CAST_POWER, MAX_CAST_POWER) * 100f) / 100f;
+                if (Mathf.Approximately(_data.DefaultCastPower, clamped))
+                    return;
+                _data.DefaultCastPower = clamped;
+                SaveAndApply();
+            }
+        }
+
+        internal static bool ShowChatMessages
+        {
+            get => _data.ShowChatMessages;
+            set
+            {
+                if (_data.ShowChatMessages == value)
+                    return;
+                _data.ShowChatMessages = value;
+                SaveAndApply();
+            }
+        }
+
+        internal static bool KeepFishingInBackground
+        {
+            get => _data.KeepFishingInBackground;
+            set
+            {
+                if (_data.KeepFishingInBackground == value)
+                    return;
+                _data.KeepFishingInBackground = value;
+                SaveAndApply();
+            }
+        }
+
+        internal static void Load()
+        {
+            try
+            {
+                if (!API.ConfigFilesystem.FileExists(FILE_PATH))
+                {
+                    _data = new OptionsData();
+                    Sanitize();
+                    Save();
+                    return;
+                }
+
+                byte[] bytes = API.ConfigFilesystem.Read(FILE_PATH);
+                string json = Encoding.UTF8.GetString(bytes);
+                OptionsData loaded = JsonConvert.DeserializeObject<OptionsData>(json);
+                _data = loaded ?? new OptionsData();
+                Sanitize();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Failed to load Options.json, using defaults: {ex.Message}");
+                _data = new OptionsData();
+                Sanitize();
+                Save();
+            }
+        }
+
+        internal static void ResetToDefaults()
+        {
+            _data = new OptionsData();
+            Sanitize();
+            Save();
+            AutoFishMod.ApplyOptions(applyStartupEnabled: true);
+        }
+
+        private static void Sanitize()
+        {
+            _data.DefaultCastPower = Mathf.Round(Mathf.Clamp(_data.DefaultCastPower, MIN_CAST_POWER, MAX_CAST_POWER) * 100f) / 100f;
+
+            if (string.IsNullOrWhiteSpace(_data.ToggleKey) || !Enum.TryParse(_data.ToggleKey.Trim(), true, out _parsedToggleKey))
+            {
+                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Invalid ToggleKey '{_data.ToggleKey}', falling back to F8.");
+                _parsedToggleKey = KeyCode.F8;
+                _data.ToggleKey = KeyCode.F8.ToString();
+            }
+            else
+            {
+                _data.ToggleKey = _parsedToggleKey.ToString();
+            }
+        }
+
+        private static void SaveAndApply()
+        {
+            Save();
+            AutoFishMod.ApplyOptions(applyStartupEnabled: false);
+        }
+
+        internal static void Save()
+        {
+            try
+            {
+                if (!API.ConfigFilesystem.DirectoryExists(AutoFishMod.MOD_NAME))
+                {
+                    API.ConfigFilesystem.CreateDirectory(AutoFishMod.MOD_NAME);
+                }
+
+                string json = JsonConvert.SerializeObject(_data, Formatting.Indented);
+                API.ConfigFilesystem.Write(FILE_PATH, Encoding.UTF8.GetBytes(json));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Failed to save Options.json: {ex.Message}");
+            }
+        }
+
+        private sealed class OptionsData
+        {
+            public bool EnabledByDefault { get; set; } = true;
+            public string ToggleKey { get; set; } = "F8";
+            public bool AutoRecast { get; set; } = true;
+            public bool MatchManualCastDistance { get; set; } = true;
+            public float DefaultCastPower { get; set; } = 0.55f;
+            public bool ShowChatMessages { get; set; } = true;
+            public bool KeepFishingInBackground { get; set; } = true;
         }
     }
 }
