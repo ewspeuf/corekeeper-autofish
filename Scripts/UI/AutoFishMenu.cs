@@ -13,10 +13,9 @@ namespace SimpleAutoFish
         private const string PUSH_BUTTON_OBJECT_NAME = "Go to AutoFish settings";
         private static readonly RadicalMenu.MenuType AutoFishMenuType = (RadicalMenu.MenuType)AUTOFISH_MENU_ID;
 
-        private static readonly int[] CastPowerPercents =
-        {
-            15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95
-        };
+        private static readonly int MinCastPowerPercent = Mathf.RoundToInt(AutoFishOptions.MIN_CAST_POWER * 100f);
+        private static readonly int MaxCastPowerPercent = Mathf.RoundToInt(AutoFishOptions.MAX_CAST_POWER * 100f);
+        private static readonly List<int> CastPowerChoices = BuildCastPowerChoices();
 
         private static readonly Dictionary<RadicalMenu.MenuType, RadicalMenu> MenusByType = new Dictionary<RadicalMenu.MenuType, RadicalMenu>();
         private static readonly List<AutoFishOptionBase> ActiveOptions = new List<AutoFishOptionBase>();
@@ -201,8 +200,8 @@ namespace SimpleAutoFish
                 modMenuScroll,
                 toggleTemplate,
                 "Default Cast Power",
-                GetCastPowerChoices,
-                () => Mathf.Clamp(Mathf.RoundToInt(AutoFishOptions.DefaultCastPower * 20f) * 5, 15, 95),
+                CastPowerChoices,
+                () => Mathf.Clamp(Mathf.RoundToInt(AutoFishOptions.DefaultCastPower * 20f) * 5, MinCastPowerPercent, MaxCastPowerPercent),
                 v => AutoFishOptions.DefaultCastPower = v / 100f,
                 v => v + "%");
 
@@ -212,13 +211,6 @@ namespace SimpleAutoFish
                 "Chat Notifications",
                 () => AutoFishOptions.ShowChatMessages,
                 v => AutoFishOptions.ShowChatMessages = v);
-
-            AddToggleOption(
-                modMenuScroll,
-                toggleTemplate,
-                "Background Fishing",
-                () => AutoFishOptions.KeepFishingInBackground,
-                v => AutoFishOptions.KeepFishingInBackground = v);
 
             AddResetOption(modMenuScroll, pushTemplate);
 
@@ -243,10 +235,10 @@ namespace SimpleAutoFish
             _goToAutoFishButton.SetParentMenu(_gameplayMenu);
             SetStaticText(_goToAutoFishButton.labelText, "AutoFish");
 
-            if (_gameplayMenu.menuOptions != null && _gameplayMenu.menuOptions.Count > 0 && !_gameplayMenu.menuOptions.Contains(_goToAutoFishButton))
+            if (_gameplayMenu.menuOptions != null && _gameplayMenu.menuOptions.Count > 0)
             {
-                int idx = Mathf.Clamp(_goToAutoFishButton.transform.GetSiblingIndex(), 0, _gameplayMenu.menuOptions.Count);
-                _gameplayMenu.menuOptions.Insert(idx, _goToAutoFishButton);
+                // Rebuild menuOptions in exact hierarchy order (same as RadicalMenu.Awake) so Back stays last.
+                _gameplayMenu.GetComponentsInChildren<RadicalMenuOption>(true, _gameplayMenu.menuOptions);
             }
 
             MenusByType[AutoFishMenuType] = _autoFishMenu;
@@ -353,13 +345,14 @@ namespace SimpleAutoFish
             opt.Configure(getter, setter);
         }
 
-        private static void AddCycleOption<T>(Transform scroll, RadicalMenuOption template, string label, Func<List<T>> choicesProvider, Func<T> getter, Action<T> setter, Func<T, string> formatter)
+        private static void AddCycleOption<T>(Transform scroll, RadicalMenuOption template, string label, List<T> choices, Func<T> getter, Action<T> setter, Func<T, string> formatter)
         {
             AutoFishCycleOption opt = CreateClonedOption<AutoFishCycleOption>(scroll, template, "AutoFish_" + label, label, isOnOffToggle: false);
             opt.Configure(
                 () =>
                 {
-                    List<T> choices = choicesProvider();
+                    if (choices == null || choices.Count == 0)
+                        return string.Empty;
                     T current = getter();
                     int idx = choices.IndexOf(current);
                     if (idx < 0) idx = 0;
@@ -367,8 +360,7 @@ namespace SimpleAutoFish
                 },
                 step =>
                 {
-                    List<T> choices = choicesProvider();
-                    if (choices.Count == 0)
+                    if (choices == null || choices.Count == 0)
                         return;
                     T current = getter();
                     int idx = choices.IndexOf(current);
@@ -385,14 +377,19 @@ namespace SimpleAutoFish
             opt.Configure(getter, setter);
         }
 
+        private static List<int> BuildCastPowerChoices()
+        {
+            List<int> list = new List<int>();
+            for (int p = MinCastPowerPercent; p <= MaxCastPowerPercent; p += 5)
+            {
+                list.Add(p);
+            }
+            return list;
+        }
+
         private static void AddResetOption(Transform scroll, RadicalMenuOption pushTemplate)
         {
             CreateClonedOption<AutoFishResetOption>(scroll, pushTemplate, "AutoFish_ResetToDefaults", "Reset to Defaults", isOnOffToggle: false, extraSpacing: 0.4f);
-        }
-
-        private static List<int> GetCastPowerChoices()
-        {
-            return new List<int>(CastPowerPercents);
         }
 
         internal static string FormatKeyCode(KeyCode key)

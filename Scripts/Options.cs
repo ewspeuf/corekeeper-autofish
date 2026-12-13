@@ -9,11 +9,15 @@ namespace SimpleAutoFish
     internal static class AutoFishOptions
     {
         private const string FILE_PATH = AutoFishMod.MOD_NAME + "/Options.json";
+        private const string BACKUP_FILE_PATH = AutoFishMod.MOD_NAME + "/Options.json.bak";
+
+        internal const KeyCode DEFAULT_TOGGLE_KEY = KeyCode.F8;
         internal const float MIN_CAST_POWER = 0.15f;
         internal const float MAX_CAST_POWER = 0.95f;
+        internal const float DEFAULT_CAST_POWER = 0.55f;
 
         private static OptionsData _data = new OptionsData();
-        private static KeyCode _parsedToggleKey = KeyCode.F8;
+        private static KeyCode _parsedToggleKey = DEFAULT_TOGGLE_KEY;
 
         internal static bool EnabledByDefault
         {
@@ -23,7 +27,7 @@ namespace SimpleAutoFish
                 if (_data.EnabledByDefault == value)
                     return;
                 _data.EnabledByDefault = value;
-                SaveAndApply();
+                Save();
             }
         }
 
@@ -36,7 +40,7 @@ namespace SimpleAutoFish
                     return;
                 _parsedToggleKey = value;
                 _data.ToggleKey = value.ToString();
-                SaveAndApply();
+                Save();
             }
         }
 
@@ -48,7 +52,7 @@ namespace SimpleAutoFish
                 if (_data.AutoRecast == value)
                     return;
                 _data.AutoRecast = value;
-                SaveAndApply();
+                Save();
             }
         }
 
@@ -60,7 +64,7 @@ namespace SimpleAutoFish
                 if (_data.MatchManualCastDistance == value)
                     return;
                 _data.MatchManualCastDistance = value;
-                SaveAndApply();
+                Save();
             }
         }
 
@@ -73,7 +77,7 @@ namespace SimpleAutoFish
                 if (Mathf.Approximately(_data.DefaultCastPower, clamped))
                     return;
                 _data.DefaultCastPower = clamped;
-                SaveAndApply();
+                Save();
             }
         }
 
@@ -85,24 +89,13 @@ namespace SimpleAutoFish
                 if (_data.ShowChatMessages == value)
                     return;
                 _data.ShowChatMessages = value;
-                SaveAndApply();
-            }
-        }
-
-        internal static bool KeepFishingInBackground
-        {
-            get => _data.KeepFishingInBackground;
-            set
-            {
-                if (_data.KeepFishingInBackground == value)
-                    return;
-                _data.KeepFishingInBackground = value;
-                SaveAndApply();
+                Save();
             }
         }
 
         internal static void Load()
         {
+            byte[] rawBytes = null;
             try
             {
                 if (!API.ConfigFilesystem.FileExists(FILE_PATH))
@@ -113,15 +106,20 @@ namespace SimpleAutoFish
                     return;
                 }
 
-                byte[] bytes = API.ConfigFilesystem.Read(FILE_PATH);
-                string json = Encoding.UTF8.GetString(bytes);
+                rawBytes = API.ConfigFilesystem.Read(FILE_PATH);
+                string json = Encoding.UTF8.GetString(rawBytes);
                 OptionsData loaded = JsonConvert.DeserializeObject<OptionsData>(json);
                 _data = loaded ?? new OptionsData();
                 Sanitize();
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Failed to load Options.json, using defaults: {ex.Message}");
+                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Failed to load Options.json, backing up to Options.json.bak and using defaults: {ex.Message}");
+                if (rawBytes != null && rawBytes.Length > 0)
+                {
+                    TryWriteBackup(rawBytes);
+                }
+
                 _data = new OptionsData();
                 Sanitize();
                 Save();
@@ -133,7 +131,6 @@ namespace SimpleAutoFish
             _data = new OptionsData();
             Sanitize();
             Save();
-            AutoFishMod.ApplyOptions(applyStartupEnabled: true);
             AutoFishMenu.RefreshAllOptions();
         }
 
@@ -141,22 +138,36 @@ namespace SimpleAutoFish
         {
             _data.DefaultCastPower = Mathf.Round(Mathf.Clamp(_data.DefaultCastPower, MIN_CAST_POWER, MAX_CAST_POWER) * 100f) / 100f;
 
-            if (string.IsNullOrWhiteSpace(_data.ToggleKey) || !Enum.TryParse(_data.ToggleKey.Trim(), true, out _parsedToggleKey))
+            if (string.IsNullOrWhiteSpace(_data.ToggleKey)
+                || !Enum.TryParse(_data.ToggleKey.Trim(), true, out KeyCode parsedKey)
+                || !Enum.IsDefined(typeof(KeyCode), parsedKey))
             {
-                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Invalid ToggleKey '{_data.ToggleKey}', falling back to F8.");
-                _parsedToggleKey = KeyCode.F8;
-                _data.ToggleKey = KeyCode.F8.ToString();
+                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Invalid ToggleKey '{_data.ToggleKey}', falling back to {DEFAULT_TOGGLE_KEY}.");
+                _parsedToggleKey = DEFAULT_TOGGLE_KEY;
+                _data.ToggleKey = DEFAULT_TOGGLE_KEY.ToString();
             }
             else
             {
+                _parsedToggleKey = parsedKey;
                 _data.ToggleKey = _parsedToggleKey.ToString();
             }
         }
 
-        private static void SaveAndApply()
+        private static void TryWriteBackup(byte[] rawBytes)
         {
-            Save();
-            AutoFishMod.ApplyOptions(applyStartupEnabled: false);
+            try
+            {
+                if (!API.ConfigFilesystem.DirectoryExists(AutoFishMod.MOD_NAME))
+                {
+                    API.ConfigFilesystem.CreateDirectory(AutoFishMod.MOD_NAME);
+                }
+
+                API.ConfigFilesystem.Write(BACKUP_FILE_PATH, rawBytes);
+            }
+            catch (Exception backupEx)
+            {
+                Debug.LogWarning($"[{AutoFishMod.MOD_NAME}] Failed to back up Options.json: {backupEx.Message}");
+            }
         }
 
         internal static void Save()
@@ -180,12 +191,11 @@ namespace SimpleAutoFish
         private sealed class OptionsData
         {
             public bool EnabledByDefault { get; set; } = true;
-            public string ToggleKey { get; set; } = "F8";
+            public string ToggleKey { get; set; } = DEFAULT_TOGGLE_KEY.ToString();
             public bool AutoRecast { get; set; } = true;
             public bool MatchManualCastDistance { get; set; } = true;
-            public float DefaultCastPower { get; set; } = 0.55f;
+            public float DefaultCastPower { get; set; } = DEFAULT_CAST_POWER;
             public bool ShowChatMessages { get; set; } = true;
-            public bool KeepFishingInBackground { get; set; } = true;
         }
     }
 }
