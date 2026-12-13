@@ -9,13 +9,11 @@ namespace SimpleAutoFish
 {
     internal static class AutoFishController
     {
-        private const float MIN_CAST_RATIO = 0.15f;
-        private const float MAX_CAST_RATIO = 0.95f;
         private const float PULL_UP_RECAST_THRESHOLD = 0.25f;
         private const float TENSION_PAUSE_THRESHOLD = 0.88f;
         private const float TENSION_RESUME_THRESHOLD = 0.65f;
 
-        // Per-SendClientInputSystem.OnUpdate frame flags read by PlayerInput patches and Postfix.
+        // Per-SendClientInputSystem.OnUpdate frame flags read by PlayerInput patches and Finalizer.
         internal static bool InSendClientInput;
         internal static bool VirtualDown;
         internal static bool VirtualPressedThisFrame;
@@ -27,7 +25,7 @@ namespace SimpleAutoFish
         private static bool _isAutoCasting;
         private static bool _shouldRecastAfterPullUp;
         private static bool _tensionCoolingDown;
-        private static float _lastManualCastRatio = 0.55f;
+        private static float _lastManualCastRatio = AutoFishOptions.DEFAULT_CAST_POWER;
 
         private static World _cachedWorld;
         private static EntityQuery _networkTimeQuery;
@@ -50,7 +48,7 @@ namespace SimpleAutoFish
         internal static void ResetAll()
         {
             ResetSession();
-            _lastManualCastRatio = AutoFishMod.DefaultCastPower;
+            _lastManualCastRatio = AutoFishOptions.DefaultCastPower;
         }
 
         internal static void Dispose()
@@ -148,8 +146,8 @@ namespace SimpleAutoFish
                 return;
 
             // Always update PlayerController.clientInput, ClientInputForLatestFrameCD, and ClientInputData
-            // so fishing works even when UI/health bar/inventory/map/unfocused window would otherwise
-            // cause SendClientInputSystem.OnUpdate to skip reading PlayerInput.
+            // so fishing works even when UI/health bar/inventory/map/unfocused window causes
+            // SendClientInputSystem.OnUpdate to skip reading normal gameplay input.
             ApplyButtonState(ref pc.clientInput);
 
             if (em.HasComponent<ClientInputForLatestFrameCD>(playerEntity))
@@ -164,6 +162,19 @@ namespace SimpleAutoFish
                 ClientInputData data = em.GetComponentData<ClientInputData>(playerEntity);
                 data.dataOffset60 = ApplyButtonMask(data.dataOffset60);
                 em.SetComponentData(playerEntity, data);
+            }
+
+            // When inventory/map blocks SendClientInputSystem, SendClientInputSystem never clears
+            // ClientInputHistoryCD.secondInteractBlockedUntilRelease. Clear stale latches on release.
+            if (!VirtualDown && em.HasComponent<ClientInputHistoryCD>(playerEntity))
+            {
+                ClientInputHistoryCD history = em.GetComponentData<ClientInputHistoryCD>(playerEntity);
+                if (history.secondInteractBlockedUntilRelease
+                    && (pc.inputModule == null || !pc.inputModule.IsButtonCurrentlyDown(PlayerInput.InputType.SECOND_INTERACT)))
+                {
+                    history.secondInteractBlockedUntilRelease = false;
+                    em.SetComponentData(playerEntity, history);
+                }
             }
         }
 
@@ -266,6 +277,9 @@ namespace SimpleAutoFish
             FishingStateCD fishingState = em.GetComponentData<FishingStateCD>(playerEntity);
             FishingMiniGameStateCD miniGameState = em.GetComponentData<FishingMiniGameStateCD>(playerEntity);
 
+            // Only check EquipmentSlotCD.secondInteractBlockedUntilRelease (checked & cleared by EquipmentUpdateSystem
+            // upon SecondInteract_Released). Do NOT check ClientInputHistoryCD.secondInteractBlockedUntilRelease,
+            // because SendClientInputSystem leaves that latched whenever Inventory (TAB) or Map is open.
             bool secondInteractBlocked = false;
             bool isFishingRodSlot = true;
             if (em.HasComponent<EquipmentSlotCD>(playerEntity))
@@ -273,11 +287,6 @@ namespace SimpleAutoFish
                 EquipmentSlotCD slotCD = em.GetComponentData<EquipmentSlotCD>(playerEntity);
                 secondInteractBlocked = slotCD.secondInteractBlockedUntilRelease;
                 isFishingRodSlot = slotCD.slotType == EquipmentSlotType.FishingRodSlot;
-            }
-
-            if (em.HasComponent<ClientInputHistoryCD>(playerEntity))
-            {
-                secondInteractBlocked |= em.GetComponentData<ClientInputHistoryCD>(playerEntity).secondInteractBlockedUntilRelease;
             }
 
             bool rodBroken = pc.HeldItemIsBroken();
@@ -301,7 +310,7 @@ namespace SimpleAutoFish
                     // Manual cast: let the player control it and remember their cast power.
                     if (castRatio > 0.01f)
                     {
-                        _lastManualCastRatio = Mathf.Clamp(castRatio, MIN_CAST_RATIO, MAX_CAST_RATIO);
+                        _lastManualCastRatio = Mathf.Clamp(castRatio, AutoFishOptions.MIN_CAST_POWER, AutoFishOptions.MAX_CAST_POWER);
                     }
                     return;
                 }
@@ -312,9 +321,9 @@ namespace SimpleAutoFish
                     return;
                 }
 
-                float targetRatio = AutoFishMod.MatchManualCastDistance
-                    ? Mathf.Clamp(_lastManualCastRatio, MIN_CAST_RATIO, MAX_CAST_RATIO)
-                    : Mathf.Clamp(AutoFishMod.DefaultCastPower, MIN_CAST_RATIO, MAX_CAST_RATIO);
+                float targetRatio = AutoFishOptions.MatchManualCastDistance
+                    ? Mathf.Clamp(_lastManualCastRatio, AutoFishOptions.MIN_CAST_POWER, AutoFishOptions.MAX_CAST_POWER)
+                    : Mathf.Clamp(AutoFishOptions.DefaultCastPower, AutoFishOptions.MIN_CAST_POWER, AutoFishOptions.MAX_CAST_POWER);
 
                 if (castRatio < targetRatio)
                 {
@@ -342,7 +351,7 @@ namespace SimpleAutoFish
             {
                 _tensionCoolingDown = false;
 
-                bool canAutoRecast = AutoFishMod.AutoRecast
+                bool canAutoRecast = AutoFishOptions.AutoRecast
                     && isFishingRodSlot
                     && fishingState.isSuccessfullyFishing
                     && _shouldRecastAfterPullUp
