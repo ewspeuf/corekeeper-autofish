@@ -7,36 +7,26 @@ namespace SimpleAutoFish
     public class AutoFishMod : IMod
     {
         public const string MOD_NAME = "SimpleAutoFish";
-        public const string MOD_VERSION = "1.3.1.2-1.0";
+        public const string MOD_VERSION = "1.3.1.2-1.1";
 
         private static PugMod.MemberInfo _chatRenderTextMember;
         private static PugMod.MemberInfo _chatTextInputActiveMember;
         private static bool _chatMembersSearched;
 
         internal static bool Enabled = true;
-        internal static KeyCode ToggleKey = KeyCode.F8;
-        internal static bool AutoRecast = true;
-        internal static bool MatchManualCastDistance = true;
-        internal static float DefaultCastPower = 0.55f;
-        internal static bool ShowChatMessages = true;
-        internal static bool KeepFishingInBackground = true;
 
         public void EarlyInit()
         {
             Debug.Log($"[{MOD_NAME}] v{MOD_VERSION} loading...");
             AutoFishOptions.Load();
-            ApplyOptions(applyStartupEnabled: true);
+            Enabled = AutoFishOptions.EnabledByDefault;
         }
 
         public void Init()
         {
             AutoFishController.ResetAll();
             AutoFishMenu.TryInitialize();
-            if (KeepFishingInBackground)
-            {
-                Application.runInBackground = true;
-            }
-            Debug.Log($"[{MOD_NAME}] Ready. Enabled={Enabled}, ToggleKey={ToggleKey}, AutoRecast={AutoRecast}, Background={KeepFishingInBackground}");
+            Debug.Log($"[{MOD_NAME}] Ready. Enabled={Enabled}, ToggleKey={AutoFishOptions.ToggleKeyCode}, AutoRecast={AutoFishOptions.AutoRecast}");
         }
 
         public void Shutdown()
@@ -57,15 +47,11 @@ namespace SimpleAutoFish
 
         public void Update()
         {
-            if (Enabled && KeepFishingInBackground && !Application.runInBackground)
-            {
-                Application.runInBackground = true;
-            }
-
             if (AutoFishKeybindOption.IsCapturingInput)
                 return;
 
-            if (ToggleKey == KeyCode.None || !Input.GetKeyDown(ToggleKey))
+            KeyCode toggleKey = AutoFishOptions.ToggleKeyCode;
+            if (toggleKey == KeyCode.None || !Input.GetKeyDown(toggleKey))
                 return;
 
             if (Manager.main == null || Manager.main.player == null)
@@ -87,36 +73,12 @@ namespace SimpleAutoFish
             {
                 AutoFishController.ResetSession();
             }
-            else if (KeepFishingInBackground)
-            {
-                Application.runInBackground = true;
-            }
 
             if (announce)
             {
                 string status = Enabled ? "ON" : "OFF";
                 Debug.Log($"[{MOD_NAME}] AutoFish {status}");
                 ShowStatusMessage($"[AutoFish] {status}");
-            }
-        }
-
-        internal static void ApplyOptions(bool applyStartupEnabled)
-        {
-            if (applyStartupEnabled)
-            {
-                SetEnabled(AutoFishOptions.EnabledByDefault, announce: false);
-            }
-
-            ToggleKey = AutoFishOptions.ToggleKeyCode;
-            AutoRecast = AutoFishOptions.AutoRecast;
-            MatchManualCastDistance = AutoFishOptions.MatchManualCastDistance;
-            DefaultCastPower = AutoFishOptions.DefaultCastPower;
-            ShowChatMessages = AutoFishOptions.ShowChatMessages;
-            KeepFishingInBackground = AutoFishOptions.KeepFishingInBackground;
-
-            if (Enabled && KeepFishingInBackground)
-            {
-                Application.runInBackground = true;
             }
         }
 
@@ -168,7 +130,7 @@ namespace SimpleAutoFish
 
         private static void ShowStatusMessage(string message)
         {
-            if (!ShowChatMessages)
+            if (!AutoFishOptions.ShowChatMessages)
                 return;
 
             try
