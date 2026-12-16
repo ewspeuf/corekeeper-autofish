@@ -10,7 +10,7 @@ An automatic fishing mod for **Core Keeper**.
 Subscribe on the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3854933738) and enable it in the in-game **Mods** menu.
 
 ### Manual
-1. Download the latest `SimpleAutoFish` release zip from [Releases](https://github.com/ewspeuf/corekeeper-autofish/releases/latest).
+1. Download the latest release zip from [Releases](https://github.com/ewspeuf/corekeeper-autofish/releases/latest).
 2. Extract the `SimpleAutoFish` folder into `<Core Keeper>\CoreKeeper_Data\StreamingAssets\Mods\`.
 
 ## Configuration
